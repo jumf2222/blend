@@ -1,5 +1,6 @@
 import { onSettled, Show } from "solid-js";
 import { createGame, GameContext } from "../game";
+import { canInstall, install } from "../pwa/install";
 import { Board } from "./Board";
 import { HintPanel, NewPuzzle, Rules, StatusBar, Toolbar } from "./Panels";
 import { WinDialog } from "./WinDialog";
@@ -45,6 +46,11 @@ export function App() {
             Blend
           </h1>
           <p class="tagline">A color-mixing logic puzzle</p>
+          <Show when={canInstall()}>
+            <button type="button" class="install" onClick={() => install()} title="Install Blend as an app on this device">
+              ⤓ Install app
+            </button>
+          </Show>
         </header>
         <main class="layout">
           <div class="play">

@@ -4,7 +4,7 @@
 
 ### ▶ [Play it in your browser](https://jumf2222.github.io/blend/)
 
-Free, no sign-up, works on phones and desktops. A new daily puzzle every day.
+Free, no sign-up, works on phones and desktops. A new daily puzzle every day. Install it as an app to play offline.
 
 ![A 6×6 Blend puzzle in progress, with color clues, placed drops and a hint explaining the next move](docs/screenshot.png)
 
@@ -71,6 +71,7 @@ Y R · · B
 - **Shareable links and results.** The address of each puzzle opens that exact puzzle (for example [`#6m-2024`](https://jumf2222.github.io/blend/#6m-2024)), and you can copy an emoji summary when you finish.
 - **Colorblind-friendly:** drops differ by shape (● Red, ▲ Yellow, ■ Blue) and clues show a letter.
 - **Light and dark mode**, and your progress is saved in your browser.
+- **Installable and works offline.** On Android or desktop Chrome/Edge, use the **Install app** button (or the browser menu's *Install*). On iPhone or iPad, tap Share → *Add to Home Screen* in Safari. After the first visit, the whole game is cached, so it plays without a connection.
 
 ## How the puzzles are made
 
@@ -106,6 +107,8 @@ Every push to `main` is tested, built and deployed to GitHub Pages by [`.github/
 | `src/engine/` | The puzzle engine (no UI code): generator, deduction rules with hint explanations, solution checker, mistake detection |
 | `src/game.ts` | Game state: moves, undo/redo, timer, hints, saving progress |
 | `src/components/` | The board, toolbar, side panels and win screen |
+| `src/pwa/` | Install button support and the offline service worker (the build fills in its file list, see `vite.config.ts`) |
+| `public/` | Web app manifest and icons (redraw the icons with `python scripts/make_icons.py`, which needs Pillow) |
 | `prototype/` | The original Python prototype of the generator (`python gen.py <seed>`) |
 
 ### Ideas for later
