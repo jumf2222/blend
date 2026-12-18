@@ -2,23 +2,28 @@
 
 import { createContext, createEffect, createMemo, createSignal, createStore, onSettled } from "solid-js";
 import { findConflicts, findHint, findMistakes, isSolved, type Hint } from "./engine/analyze";
-import type { Difficulty, Mark, Puzzle } from "./engine/core";
+import { DROP_BIT, type Difficulty, type Drop, type Mark, type Puzzle } from "./engine/core";
 import { dailySpec, generate, parsePuzzleId, randomSeed } from "./engine/generate";
 import { dailyStreak, loadGames, loadLastId, loadStats, saveGame, saveStats, type Stats } from "./storage";
 
 export type Tool = "cycle" | "R" | "Y" | "B" | "x";
 export type Mode = "daily" | "free";
 
-interface Change {
-  cell: number;
-  from: Mark;
-  to: Mark;
-}
+/** One undoable cell change: either the placed mark or the cell's notes (a RED|YELLOW|BLUE bitmask). */
+type Change =
+  | { cell: number; kind: "mark"; from: Mark; to: Mark }
+  | { cell: number; kind: "notes"; from: number; to: number };
+type Edit = { cell: number; kind: "mark"; to: Mark } | { cell: number; kind: "notes"; to: number };
+
+const markEdit = (cell: number, to: Mark): Edit => ({ cell, kind: "mark", to });
+const isDrop = (t: string): t is Drop => t === "R" || t === "Y" || t === "B";
 
 interface GameState {
   mode: Mode;
   daily: string | null;
   board: Mark[];
+  /** Pencil marks per cell: which drop colors the player thinks are possible. */
+  notes: number[];
   past: Change[][];
   future: Change[][];
   elapsed: number;
@@ -57,10 +62,12 @@ function freshState(start: Start): GameState {
   const saved = loadGames()[start.puzzle.id];
   const n = start.puzzle.size;
   const board = saved?.board?.length === n * n ? saved.board : Array<Mark>(n * n).fill("");
+  const notes = saved?.notes?.length === n * n ? saved.notes : Array<number>(n * n).fill(0);
   return {
     mode: start.mode,
     daily: start.daily,
     board,
+    notes,
     past: [],
     future: [],
     elapsed: saved?.elapsed ?? 0,
@@ -84,6 +91,21 @@ export function createGame() {
   const [puzzle, setPuzzle] = createSignal<Puzzle>(start.puzzle);
   const [state, setState] = createStore<GameState>(freshState(start));
   const [tool, setTool] = createSignal<Tool>("cycle");
+  const [notesMode, setNotesModeSignal] = createSignal(false);
+  // Notes only take a color, so entering notes mode swaps Cycle/Empty for Red and
+  // leaving it puts that tool back.
+  let toolBeforeNotes: Tool | null = null;
+  function setNotesMode(on: boolean) {
+    if (on === notesMode()) return;
+    setNotesModeSignal(on);
+    if (on && !isDrop(tool())) {
+      toolBeforeNotes = tool();
+      setTool("R");
+    } else if (!on && toolBeforeNotes) {
+      setTool(toolBeforeNotes);
+      toolBeforeNotes = null;
+    }
+  }
   const [stats, setStats] = createSignal<Stats>(loadStats());
   // Hints are replaced wholesale, so they live in a signal rather than the store.
   const [hint, setHint] = createSignal<Hint | null>(null);
@@ -112,26 +134,86 @@ export function createGame() {
     setStats(s);
   }
 
-  /** Apply one undoable action (a list of cell changes). */
-  function apply(changes: { cell: number; to: Mark }[]) {
+  // Consecutive mark edits on the same cell (cycling R → Y → B, or R then Y on the
+  // keyboard) merge into one history step. That way notes auto-erased for a color you
+  // only passed through come back, and one Undo returns the cell to where it started.
+  let mergeCell = -1;
+
+  /**
+   * Apply one undoable action. Placing a drop also erases that color's notes from the
+   * rest of its row and column. `merge` names the cell for player edits that may merge.
+   */
+  function apply(edits: Edit[], merge = -1) {
     if (state.won) return;
     const p = puzzle();
-    const real: Change[] = changes
-      .filter((c) => p.clues[c.cell] === null && state.board[c.cell] !== c.to)
-      .map((c) => ({ cell: c.cell, from: state.board[c.cell], to: c.to }));
-    if (!real.length) return;
-    commit(real, "do");
+    const n = p.size;
+    const last = state.past[state.past.length - 1];
+    const merging = merge >= 0 && merge === mergeCell && !!last;
+    // The state this action starts from: now, or from before the step it merges into.
+    const baseBoard = state.board.slice();
+    const baseNotes = state.notes.slice();
+    if (merging)
+      for (const c of last) {
+        if (c.kind === "mark") baseBoard[c.cell] = c.from;
+        else baseNotes[c.cell] = c.from;
+      }
+    const board = baseBoard.slice();
+    const notes = baseNotes.slice();
+    for (const e of edits) {
+      if (p.clues[e.cell] !== null) continue;
+      if (e.kind === "notes") {
+        notes[e.cell] = e.to;
+        continue;
+      }
+      board[e.cell] = e.to;
+      if (isDrop(e.to)) {
+        const bit = DROP_BIT[e.to];
+        const r = Math.floor(e.cell / n);
+        const c = e.cell % n;
+        for (let k = 0; k < n; k++)
+          for (const j of [r * n + k, k * n + c]) if (j !== e.cell) notes[j] &= ~bit;
+      }
+    }
+    const diff = (fromBoard: readonly Mark[], fromNotes: readonly number[]) => {
+      const out: Change[] = [];
+      for (let i = 0; i < n * n; i++) {
+        if (fromBoard[i] !== board[i]) out.push({ cell: i, kind: "mark", from: fromBoard[i], to: board[i] });
+        if (fromNotes[i] !== notes[i]) out.push({ cell: i, kind: "notes", from: fromNotes[i], to: notes[i] });
+      }
+      return out;
+    };
+    const now = diff(state.board, state.notes);
+    if (!now.length) return;
+    if (merging) {
+      const step = diff(baseBoard, baseNotes);
+      commit(now, "amend", step);
+      // Cycled all the way back: the merged step is gone, so the next edit can't merge into it.
+      mergeCell = step.length ? merge : -1;
+    } else {
+      commit(now, "do");
+      mergeCell = merge;
+    }
   }
 
-  function commit(changes: Change[], kind: "do" | "undo" | "redo") {
+  /** Write changes to the board. "amend" replaces the last history step with `step`. */
+  function commit(changes: Change[], kind: "do" | "undo" | "redo" | "amend", step: Change[] = []) {
+    mergeCell = -1;
+    const marks = changes.filter((c) => c.kind === "mark");
     const nextBoard = state.board.slice();
-    for (const c of changes) nextBoard[c.cell] = kind === "undo" ? c.from : c.to;
-    const won = isSolved(puzzle(), nextBoard);
-    const touched = new Set(changes.map((c) => c.cell));
+    for (const c of marks) nextBoard[c.cell] = kind === "undo" ? c.from : c.to;
+    const won = marks.length > 0 && isSolved(puzzle(), nextBoard);
+    const touched = new Set(marks.map((c) => c.cell));
     setState((s) => {
-      for (const c of changes) s.board[c.cell] = kind === "undo" ? c.from : c.to;
+      for (const c of changes) {
+        if (c.kind === "mark") s.board[c.cell] = kind === "undo" ? c.from : c.to;
+        else s.notes[c.cell] = kind === "undo" ? c.from : c.to;
+      }
       if (kind === "do") {
         s.past.push(changes);
+        s.future = [];
+      } else if (kind === "amend") {
+        s.past.pop();
+        if (step.length) s.past.push(step);
         s.future = [];
       } else if (kind === "undo") {
         s.past.pop();
@@ -147,7 +229,8 @@ export function createGame() {
         s.showWin = true;
       }
     });
-    setHint(null);
+    // Notes don't change what a hint would say, so only mark changes clear it.
+    if (marks.length) setHint(null);
     if (won) recordWin();
   }
 
@@ -155,14 +238,29 @@ export function createGame() {
     activate(i: number) {
       const t = tool();
       const cur = state.board[i];
-      if (t === "cycle") apply([{ cell: i, to: CYCLE[(CYCLE.indexOf(cur) + 1) % CYCLE.length] }]);
-      else apply([{ cell: i, to: cur === t ? "" : t }]);
+      if (notesMode() && isDrop(t)) actions.toggleNote(i, t);
+      else if (t === "cycle") apply([markEdit(i, CYCLE[(CYCLE.indexOf(cur) + 1) % CYCLE.length])], i);
+      else apply([markEdit(i, cur === t ? "" : t)], i);
     },
     toggleEmpty(i: number) {
-      apply([{ cell: i, to: state.board[i] === "x" ? "" : "x" }]);
+      apply([markEdit(i, state.board[i] === "x" ? "" : "x")], i);
     },
     set(i: number, m: Mark) {
-      apply([{ cell: i, to: m }]);
+      apply([markEdit(i, m)], i);
+    },
+    /** Toggle a pencil mark. Notes only go on blank cells (they'd be hidden under a mark). */
+    toggleNote(i: number, d: Drop) {
+      if (state.board[i] !== "") return;
+      apply([{ cell: i, kind: "notes", to: (state.notes[i] ?? 0) ^ DROP_BIT[d] }]);
+    },
+    /** Clear a cell's mark, or its notes if it has no mark. */
+    clear(i: number) {
+      if (state.board[i] !== "") apply([markEdit(i, "")], i);
+      else apply([{ cell: i, kind: "notes", to: 0 }]);
+    },
+    setNotesMode,
+    toggleNotesMode() {
+      setNotesMode(!notesMode());
     },
     undo() {
       if (state.won) return;
@@ -178,7 +276,7 @@ export function createGame() {
     },
     restart() {
       if (state.won) return;
-      apply(state.board.map((_, cell) => ({ cell, to: "" as Mark })));
+      apply(state.board.flatMap((_, cell): Edit[] => [markEdit(cell, ""), { cell, kind: "notes", to: 0 }]));
     },
     check() {
       if (state.won) return;
@@ -206,8 +304,8 @@ export function createGame() {
     },
     applyHint() {
       const h = hint();
-      if (h?.kind === "deduction") apply([{ cell: h.cell, to: h.mark }]);
-      else if (h?.kind === "mistake") apply([{ cell: h.cell, to: "" }]);
+      if (h?.kind === "deduction") apply([markEdit(h.cell, h.mark)]);
+      else if (h?.kind === "mistake") apply([markEdit(h.cell, "")]);
     },
     dismiss() {
       setHint(null);
@@ -244,6 +342,7 @@ export function createGame() {
       mode: state.mode,
       daily: state.daily ?? undefined,
       board: [...state.board] as Mark[],
+      notes: [...state.notes] as number[],
       elapsed: state.elapsed,
       hints: state.hints,
       checks: state.checks,
@@ -275,7 +374,7 @@ export function createGame() {
     };
   });
 
-  return { puzzle, state, hint, tool, setTool, conflicts, hintCells, stats, streak, actions };
+  return { puzzle, state, hint, tool, setTool, notesMode, conflicts, hintCells, stats, streak, actions };
 }
 
 export type Game = ReturnType<typeof createGame>;

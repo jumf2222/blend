@@ -1,9 +1,10 @@
 import { createSignal, Repeat, Show, useContext } from "solid-js";
-import { DROP_NAME, cellName, clueName, type Mark, type Puzzle } from "../engine/core";
+import { DROP_BIT, DROP_NAME, cellName, clueName, type Drop, type Mark, type Puzzle } from "../engine/core";
 import { GameContext } from "../game";
 import { ClueDisc, DropGlyph } from "./Glyphs";
 
 const LONG_PRESS_MS = 420;
+const DROPS: Drop[] = ["R", "Y", "B"];
 
 const KEY_MARKS: Record<string, Mark> = {
   r: "R",
@@ -47,7 +48,11 @@ export function Board(props: { puzzle: Puzzle }) {
       focusCell(move[key]);
     } else if (key in KEY_MARKS) {
       e.preventDefault();
-      game.actions.set(i, KEY_MARKS[key]);
+      const m = KEY_MARKS[key];
+      // Shift+R/Y/B (or any color key in notes mode) toggles a note instead of placing.
+      if ((e.shiftKey || game.notesMode()) && m !== "" && m !== "x") game.actions.toggleNote(i, m);
+      else if (m === "") game.actions.clear(i);
+      else game.actions.set(i, m);
     }
   };
 
@@ -78,6 +83,8 @@ function Cell(props: { index: number; puzzle: Puzzle; focused: boolean; onFocus:
   const game = useContext(GameContext);
   const clue = () => props.puzzle.clues[props.index] ?? null;
   const mark = () => game.state.board[props.index] ?? "";
+  const notes = () => game.state.notes[props.index] ?? 0;
+  const showNotes = () => mark() === "" && notes() !== 0 && !game.state.won;
   const n = () => props.puzzle.size;
   const hintCell = () => {
     const h = game.hint();
@@ -92,7 +99,9 @@ function Cell(props: { index: number; puzzle: Puzzle; focused: boolean; onFocus:
     const c = clue();
     if (c !== null) return `${where}: ${clueName(c)} clue`;
     const m = mark();
-    return `${where}: ${m === "" ? "blank" : m === "x" ? "marked empty" : DROP_NAME[m]}`;
+    if (m !== "") return `${where}: ${m === "x" ? "marked empty" : DROP_NAME[m]}`;
+    const noted = DROPS.filter((d) => notes() & DROP_BIT[d]).map((d) => DROP_NAME[d]);
+    return `${where}: blank${noted.length ? `, notes ${noted.join(", ")}` : ""}`;
   };
 
   // Touch: long-press marks empty. Mouse: right-click marks empty.
@@ -122,6 +131,7 @@ function Cell(props: { index: number; puzzle: Puzzle; focused: boolean; onFocus:
           "hint-target": hintCell() === props.index,
           "hint-ref": game.hintCells().has(props.index),
           "is-x": mark() === "x",
+          "notes-mode": game.notesMode(),
         },
       ]}
       data-index={props.index}
@@ -161,6 +171,17 @@ function Cell(props: { index: number; puzzle: Puzzle; focused: boolean; onFocus:
         }
       >
         <ClueDisc mask={clue()!} />
+      </Show>
+      <Show when={showNotes()}>
+        <span class="notes" aria-hidden="true">
+          {DROPS.map((d) => (
+            <span class="note">
+              <Show when={notes() & DROP_BIT[d]}>
+                <DropGlyph drop={d} />
+              </Show>
+            </span>
+          ))}
+        </span>
       </Show>
     </button>
   );

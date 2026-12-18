@@ -77,6 +77,98 @@ describe("app", () => {
     dispose();
   });
 
+  it("adds notes in notes mode and with Shift, undoes them, and keeps them on reload", async () => {
+    let dispose = mount("5m-42");
+    const p = generate(5, "medium", 42);
+    const [i, j] = p.clues.flatMap((c, k) => (c === null ? [k] : [])).slice(0, 2);
+    button("Notes").click();
+    flush();
+    expect(button("Cycle").disabled).toBe(true);
+    cells()[i].click(); // Red is selected automatically
+    flush();
+    button("Blue").click();
+    flush();
+    cells()[i].click();
+    flush();
+    await tick();
+    expect(cells()[i].getAttribute("aria-label")).toMatch(/blank, notes Red, Blue$/);
+    expect(cells()[i].querySelectorAll(".notes .drop")).toHaveLength(2);
+    button("Undo").click();
+    flush();
+    expect(cells()[i].getAttribute("aria-label")).toMatch(/notes Red$/);
+
+    // Notes off: tapping places again (the tool goes back to Cycle), and Shift+Y still notes.
+    button("Notes").click();
+    flush();
+    expect(button("Cycle").getAttribute("aria-checked")).toBe("true");
+    cells()[j].dispatchEvent(new KeyboardEvent("keydown", { key: "Y", shiftKey: true, bubbles: true }));
+    flush();
+    expect(cells()[j].getAttribute("aria-label")).toMatch(/blank, notes Yellow$/);
+    cells()[i].click();
+    flush();
+    expect(cells()[i].getAttribute("aria-label")).toMatch(/: Red$/);
+    expect(cells()[i].querySelector(".notes")).toBeNull();
+    await tick();
+
+    dispose();
+    document.body.innerHTML = '<div id="root"></div>';
+    dispose = render(() => <App />, document.getElementById("root")!);
+    flush();
+    expect(cells()[j].getAttribute("aria-label")).toMatch(/notes Yellow$/);
+    // Backspace on a blank cell clears its notes.
+    cells()[j].dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+    flush();
+    expect(cells()[j].getAttribute("aria-label")).toMatch(/: blank$/);
+    dispose();
+  });
+
+  it("erases a placed color's notes from its row and column, and brings them back", async () => {
+    const dispose = mount("6m-3");
+    const p = generate(6, "medium", 3);
+    const n = 6;
+    const free = p.clues.flatMap((c, k) => (c === null ? [k] : []));
+    const row = (k: number) => Math.floor(k / n);
+    const col = (k: number) => k % n;
+    const a = free[0];
+    const peer = free.find((k) => k !== a && row(k) === row(a))!;
+    const other = free.find((k) => row(k) !== row(a) && col(k) !== col(a))!;
+    const key = (k: number, key: string, shiftKey = true) => {
+      cells()[k].dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true }));
+      flush();
+    };
+    const label = (k: number) => cells()[k].getAttribute("aria-label");
+    key(a, "B");
+    key(peer, "R");
+    key(peer, "Y");
+    key(other, "R");
+
+    cells()[a].click(); // Cycle: Red
+    flush();
+    expect(label(peer)).toMatch(/notes Yellow$/);
+    expect(label(other)).toMatch(/notes Red$/);
+    cells()[a].click(); // Cycle on to Yellow: Red notes return, Yellow ones go
+    flush();
+    expect(label(peer)).toMatch(/notes Red$/);
+    // The cell's own notes are kept under the drop.
+    key(a, "Backspace", false);
+    expect(label(a)).toMatch(/notes Blue$/);
+    expect(label(peer)).toMatch(/notes Red, Yellow$/);
+
+    // A placement elsewhere ends the merge; Undo restores the erased note.
+    key(a, "r", false);
+    expect(label(peer)).toMatch(/notes Yellow$/);
+    cells()[other].click();
+    flush();
+    expect(label(other)).toMatch(/: Red$/);
+    button("Undo").click();
+    flush();
+    button("Undo").click();
+    flush();
+    expect(label(a)).toMatch(/blank, notes Blue$/);
+    expect(label(peer)).toMatch(/notes Red, Yellow$/);
+    dispose();
+  });
+
   it("restores saved progress when reloading the same puzzle", async () => {
     let dispose = mount("5e-5");
     const p = generate(5, "easy", 5);

@@ -21,6 +21,8 @@ export function App() {
         game.actions.redo();
       } else if (k === "h" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         game.actions.hint();
+      } else if (k === "n" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        game.actions.toggleNotesMode();
       } else if (k === "escape") {
         game.actions.closeWin();
         game.actions.dismiss();

@@ -48,29 +48,50 @@ export function Toolbar() {
   const game = useContext(GameContext);
   return (
     <div class="toolbar">
-      <div class="tools" role="radiogroup" aria-label="Tap places">
-        <For each={TOOLS}>
-          {(t) => (
-            <button
-              type="button"
-              role="radio"
-              aria-checked={game.tool() === t.tool ? "true" : "false"}
-              class={["tool", { active: game.tool() === t.tool }]}
-              title={t.tool === "cycle" ? "Tap cycles: blank → Red → Yellow → Blue → × → blank" : `Tap places ${t.label}`}
-              onClick={() => game.setTool(t.tool)}
-            >
-              <span class="tool-icon">
-                <Show
-                  when={t.tool === "R" || t.tool === "Y" || t.tool === "B"}
-                  fallback={<span>{t.tool === "x" ? "×" : "↻"}</span>}
-                >
-                  <DropGlyph drop={t.tool as "R"} />
-                </Show>
-              </span>
-              <span class="tool-label">{t.label}</span>
-            </button>
-          )}
-        </For>
+      <div class="tool-row">
+        <div class="tools" role="radiogroup" aria-label={game.notesMode() ? "Tap toggles note" : "Tap places"}>
+          <For each={TOOLS}>
+            {(t) => (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={game.tool() === t.tool ? "true" : "false"}
+                class={["tool", { active: game.tool() === t.tool }]}
+                title={
+                  t.tool === "cycle"
+                    ? "Tap cycles: blank → Red → Yellow → Blue → × → blank"
+                    : game.notesMode() && t.tool !== "x"
+                      ? `Tap toggles a ${t.label} note`
+                      : `Tap places ${t.label}`
+                }
+                disabled={game.notesMode() && (t.tool === "cycle" || t.tool === "x")}
+                onClick={() => game.setTool(t.tool)}
+              >
+                <span class="tool-icon">
+                  <Show
+                    when={t.tool === "R" || t.tool === "Y" || t.tool === "B"}
+                    fallback={<span>{t.tool === "x" ? "×" : "↻"}</span>}
+                  >
+                    <DropGlyph drop={t.tool as "R"} />
+                  </Show>
+                </span>
+                <span class="tool-label">{t.label}</span>
+              </button>
+            )}
+          </For>
+        </div>
+        <div class="tools notes-box">
+          <button
+            type="button"
+            class={["tool", "notes-toggle", { active: game.notesMode() }]}
+            aria-pressed={game.notesMode() ? "true" : "false"}
+            title="Notes (N): taps and R/Y/B toggle small candidate drops instead of placing. Shift+R/Y/B adds a note any time."
+            onClick={() => game.actions.toggleNotesMode()}
+          >
+            <span class="tool-icon">✎</span>
+            <span class="tool-label">Notes</span>
+          </button>
+        </div>
       </div>
       <div class="actions">
         <button type="button" onClick={() => game.actions.undo()} disabled={!game.state.past.length || game.state.won} title="Undo (Ctrl+Z)">
@@ -90,7 +111,7 @@ export function Toolbar() {
           onClick={() => {
             if (confirm("Clear the board? (You can undo this.)")) game.actions.restart();
           }}
-          disabled={game.state.won || !game.state.board.some((m) => m)}
+          disabled={game.state.won || !(game.state.board.some((m) => m) || game.state.notes.some((n) => n))}
         >
           ⟲ Clear
         </button>
@@ -223,7 +244,8 @@ export function Rules() {
         </ol>
         <p class="muted small-text">
           Tap a cell to cycle blank → Red → Yellow → Blue → ×. Long-press or right-click marks it empty. Keyboard: arrows to
-          move, R/Y/B or 1/2/3 to place, X to mark empty, Backspace to clear, Ctrl+Z / Ctrl+Y, H for a hint.
+          move, R/Y/B or 1/2/3 to place, X to mark empty, Backspace to clear, Ctrl+Z / Ctrl+Y, H for a hint. Turn on
+          Notes (or press N) to pencil in the colors a cell could be; Shift+R/Y/B adds a note any time.
         </p>
       </details>
       <div class="legend">

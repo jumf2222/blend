@@ -13,6 +13,8 @@ export interface SavedGame {
   mode: "daily" | "free";
   daily?: string;
   board: Mark[];
+  /** Pencil marks (RED|YELLOW|BLUE bitmask per cell). Missing in saves from before notes existed. */
+  notes?: number[];
   elapsed: number;
   hints: number;
   checks: number;

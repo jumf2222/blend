@@ -58,7 +58,8 @@ Y R · · B
 - **Tap** a cell to cycle: blank → Red → Yellow → Blue → × (marked empty).
 - **Long-press** (touch) or **right-click** to mark a cell empty.
 - Or pick a color in the toolbar and tap to place it directly.
-- **Keyboard:** arrow keys to move, `R` `Y` `B` (or `1` `2` `3`) to place, `X` to mark empty, `Backspace` to clear, `Ctrl+Z` / `Ctrl+Y` to undo/redo, `H` for a hint.
+- **Notes:** turn on ✎ Notes (or press `N`) and taps pencil in the colors a cell *could* be, as small drops. Placing a drop erases that color's notes from the rest of its row and column (Undo brings them back). A cell's own notes are kept under a placed drop and come back if you clear it.
+- **Keyboard:** arrow keys to move, `R` `Y` `B` (or `1` `2` `3`) to place, `X` to mark empty, `Shift+R` `Y` `B` to toggle a note, `Backspace` to clear (a mark, then notes), `Ctrl+Z` / `Ctrl+Y` to undo/redo, `H` for a hint.
 
 ## Features
 
