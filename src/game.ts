@@ -8,6 +8,18 @@ import { dailyStreak, loadGames, loadLastId, loadStats, saveGame, saveStats, typ
 
 export type Tool = "cycle" | "R" | "Y" | "B" | "x";
 export type Mode = "daily" | "free";
+export type Multi = "coop" | "versus";
+
+/** A cell's new value, as sent between players in co-op. */
+export type CellSet = { cell: number; kind: "mark"; value: Mark } | { cell: number; kind: "notes"; value: number };
+
+/** Callbacks a multiplayer session hooks into the game with. */
+export interface GameHooks {
+  /** The player changed cells; `board` and `notes` are the board after the change. */
+  onLocalChange?(sets: CellSet[], board: Mark[], notes: number[]): void;
+  /** In a multiplayer game, the host picked another puzzle (New puzzle, daily, link). */
+  onPick?(puzzle: Puzzle): void;
+}
 
 /** One undoable cell change: either the placed mark or the cell's notes (a RED|YELLOW|BLUE bitmask). */
 type Change =
@@ -34,6 +46,10 @@ interface GameState {
   flagged: number[];
   message: string | null;
   showWin: boolean;
+  /** Multiplayer mode, or null when playing alone. */
+  multi: Multi | null;
+  /** Joined someone else's multiplayer game: the host picks the puzzles. */
+  guest: boolean;
 }
 
 const CYCLE: Mark[] = ["", "R", "Y", "B", "x"];
@@ -77,6 +93,8 @@ function freshState(start: Start): GameState {
     flagged: [],
     message: null,
     showWin: false,
+    multi: null,
+    guest: false,
   };
 }
 
@@ -110,6 +128,11 @@ export function createGame() {
   // Hints are replaced wholesale, so they live in a signal rather than the store.
   const [hint, setHint] = createSignal<Hint | null>(null);
 
+  let hooks: GameHooks = {};
+  // Multiplayer games time by the wall clock so both players' timers agree
+  // (and backgrounding the app doesn't pause a race).
+  let clockStart = 0;
+
   const conflicts = createMemo(() => findConflicts(puzzle(), state.board));
   const streak = createMemo(() => dailyStreak(stats(), new Date()));
   const hintCells = createMemo(() => {
@@ -128,7 +151,8 @@ export function createGame() {
   function recordWin() {
     const s = loadStats();
     s.solved++;
-    if (state.mode === "daily" && state.daily && !s.daily[state.daily])
+    // Daily streaks are for solving alone.
+    if (!state.multi && state.mode === "daily" && state.daily && !s.daily[state.daily])
       s.daily[state.daily] = { time: state.elapsed, hints: state.hints };
     saveStats(s);
     setStats(s);
@@ -199,8 +223,17 @@ export function createGame() {
   function commit(changes: Change[], kind: "do" | "undo" | "redo" | "amend", step: Change[] = []) {
     mergeCell = -1;
     const marks = changes.filter((c) => c.kind === "mark");
+    const sets: CellSet[] = changes.map((c) =>
+      c.kind === "mark"
+        ? { cell: c.cell, kind: "mark", value: kind === "undo" ? c.from : c.to }
+        : { cell: c.cell, kind: "notes", value: kind === "undo" ? c.from : c.to },
+    );
     const nextBoard = state.board.slice();
-    for (const c of marks) nextBoard[c.cell] = kind === "undo" ? c.from : c.to;
+    const nextNotes = state.notes.slice();
+    for (const c of sets) {
+      if (c.kind === "mark") nextBoard[c.cell] = c.value;
+      else nextNotes[c.cell] = c.value;
+    }
     const won = marks.length > 0 && isSolved(puzzle(), nextBoard);
     const touched = new Set(marks.map((c) => c.cell));
     setState((s) => {
@@ -231,6 +264,27 @@ export function createGame() {
     });
     // Notes don't change what a hint would say, so only mark changes clear it.
     if (marks.length) setHint(null);
+    if (won) recordWin();
+    hooks.onLocalChange?.(sets, nextBoard, nextNotes);
+  }
+
+  /** Show a board that changed from outside (the other player in co-op). Not undoable. */
+  function replaceBoard(board: Mark[], notes: number[]) {
+    const changed = new Set<number>();
+    for (let i = 0; i < board.length; i++) if (board[i] !== state.board[i]) changed.add(i);
+    const won = !state.won && changed.size > 0 && isSolved(puzzle(), board);
+    setState((s) => {
+      for (let i = 0; i < board.length; i++) {
+        if (s.board[i] !== board[i]) s.board[i] = board[i];
+        if (s.notes[i] !== notes[i]) s.notes[i] = notes[i];
+      }
+      s.flagged = s.flagged.filter((i) => !changed.has(i));
+      if (won) {
+        s.won = true;
+        s.showWin = true;
+      }
+    });
+    if (changed.size) setHint(null);
     if (won) recordWin();
   }
 
@@ -324,31 +378,87 @@ export function createGame() {
       });
     },
     newPuzzle(size: number, difficulty: Difficulty) {
-      load({ puzzle: generate(size, difficulty, randomSeed()), mode: "free", daily: null });
+      pick({ puzzle: generate(size, difficulty, randomSeed()), mode: "free", daily: null });
     },
     daily() {
-      load(todaysDaily());
+      pick(todaysDaily());
     },
     loadId(id: string) {
       const next = fromId(id);
-      if (next && next.puzzle.id !== puzzle().id) load(next);
+      if (next && next.puzzle.id !== puzzle().id) pick(next);
     },
   };
 
-  // Persist progress for this puzzle.
+  /** Switch puzzles. In multiplayer only the host can, and the session starts a new round. */
+  function pick(next: Start) {
+    if (state.guest) return;
+    if (state.multi) hooks.onPick?.(next.puzzle);
+    else load(next);
+  }
+
+  /** What a multiplayer session uses to drive the game. */
+  const net = {
+    setHooks(h: GameHooks) {
+      hooks = h;
+    },
+    /** Start a shared game on `p` (a puzzle or its id), from this board or a blank one. */
+    start(
+      p: Puzzle | string,
+      opts: { multi: Multi; guest: boolean; board?: Mark[]; notes?: number[]; elapsed?: number },
+    ): boolean {
+      const next = typeof p === "string" ? fromId(p) : { puzzle: p, mode: "free" as const, daily: null };
+      if (!next) return false;
+      const n = next.puzzle.size;
+      const elapsed = opts.elapsed ?? 0;
+      setPuzzle(next.puzzle);
+      setHint(null);
+      mergeCell = -1;
+      clockStart = Date.now() - elapsed * 1000;
+      setState(() => ({
+        ...freshState(next),
+        board: opts.board?.length === n * n ? [...opts.board] : Array<Mark>(n * n).fill(""),
+        notes: opts.notes?.length === n * n ? [...opts.notes] : Array<number>(n * n).fill(0),
+        elapsed,
+        hints: 0,
+        checks: 0,
+        won: false,
+        multi: opts.multi,
+        guest: opts.guest,
+      }));
+      return true;
+    },
+    /** Back to playing alone: reload this puzzle with your own saved progress. */
+    end() {
+      if (!state.multi) return;
+      load(fromId(puzzle().id) ?? todaysDaily());
+    },
+    replaceBoard,
+    /** The board as it stands (read before making changes in the same tick). */
+    snapshot() {
+      return { board: [...state.board] as Mark[], notes: [...state.notes] as number[], elapsed: state.elapsed };
+    },
+  };
+
+  // Persist progress for this puzzle. A versus race, or a co-op game you joined,
+  // isn't saved: it would overwrite your own progress on the same puzzle.
   createEffect(
-    () => ({
-      id: puzzle().id,
-      mode: state.mode,
-      daily: state.daily ?? undefined,
-      board: [...state.board] as Mark[],
-      notes: [...state.notes] as number[],
-      elapsed: state.elapsed,
-      hints: state.hints,
-      checks: state.checks,
-      won: state.won,
-    }),
-    (game) => saveGame({ ...game, savedAt: Date.now() }),
+    () =>
+      state.multi === "versus" || state.guest
+        ? null
+        : {
+            id: puzzle().id,
+            mode: state.mode,
+            daily: state.daily ?? undefined,
+            board: [...state.board] as Mark[],
+            notes: [...state.notes] as number[],
+            elapsed: state.elapsed,
+            hints: state.hints,
+            checks: state.checks,
+            won: state.won,
+          },
+    (game) => {
+      if (game) saveGame({ ...game, savedAt: Date.now() });
+    },
   );
 
   // Keep the URL shareable: #<puzzle id>.
@@ -361,12 +471,21 @@ export function createGame() {
 
   onSettled(() => {
     const timer = setInterval(() => {
-      if (!state.won && document.visibilityState === "visible")
+      if (state.won) return;
+      if (state.multi) {
+        const elapsed = Math.floor((Date.now() - clockStart) / 1000);
+        if (elapsed !== state.elapsed)
+          setState((s) => {
+            s.elapsed = elapsed;
+          });
+      } else if (document.visibilityState === "visible")
         setState((s) => {
           s.elapsed++;
         });
     }, 1000);
-    const onHash = () => actions.loadId(location.hash.slice(1));
+    const onHash = () => {
+      if (!state.guest) actions.loadId(location.hash.slice(1));
+    };
     window.addEventListener("hashchange", onHash);
     return () => {
       clearInterval(timer);
@@ -374,7 +493,7 @@ export function createGame() {
     };
   });
 
-  return { puzzle, state, hint, tool, setTool, notesMode, conflicts, hintCells, stats, streak, actions };
+  return { puzzle, state, hint, tool, setTool, notesMode, net, conflicts, hintCells, stats, streak, actions };
 }
 
 export type Game = ReturnType<typeof createGame>;

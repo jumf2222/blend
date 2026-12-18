@@ -1,12 +1,15 @@
 import { onSettled, Show } from "solid-js";
 import { createGame, GameContext } from "../game";
+import { createSession, SessionContext } from "../net/session";
 import { canInstall, install } from "../pwa/install";
+import { MatchBar, Multiplayer } from "./Multiplayer";
 import { Board } from "./Board";
 import { HintPanel, NewPuzzle, Rules, StatusBar, Toolbar } from "./Panels";
 import { WinDialog } from "./WinDialog";
 
 export function App() {
   const game = createGame();
+  const session = createSession(game);
 
   onSettled(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -35,39 +38,43 @@ export function App() {
 
   return (
     <GameContext value={game}>
-      <div class="app">
-        <header class="masthead">
-          <h1>
-            <span class="logo" aria-hidden="true">
-              <span class="blob r" />
-              <span class="blob y" />
-              <span class="blob b" />
-            </span>
-            Blend
-          </h1>
-          <p class="tagline">A color-mixing logic puzzle</p>
-          <Show when={canInstall()}>
-            <button type="button" class="install" onClick={() => install()} title="Install Blend as an app on this device">
-              ⤓ Install app
-            </button>
-          </Show>
-        </header>
-        <main class="layout">
-          <div class="play">
-            <StatusBar />
-            <Show when={game.puzzle()} keyed>
-              {(p) => <Board puzzle={p} />}
+      <SessionContext value={session}>
+        <div class="app">
+          <header class="masthead">
+            <h1>
+              <span class="logo" aria-hidden="true">
+                <span class="blob r" />
+                <span class="blob y" />
+                <span class="blob b" />
+              </span>
+              Blend
+            </h1>
+            <p class="tagline">A color-mixing logic puzzle</p>
+            <Show when={canInstall()}>
+              <button type="button" class="install" onClick={() => install()} title="Install Blend as an app on this device">
+                ⤓ Install app
+              </button>
             </Show>
-            <Toolbar />
-            <HintPanel />
-          </div>
-          <aside class="side">
-            <NewPuzzle />
-            <Rules />
-          </aside>
-        </main>
-        <WinDialog />
-      </div>
+          </header>
+          <main class="layout">
+            <div class="play">
+              <StatusBar />
+              <MatchBar />
+              <Show when={game.puzzle()} keyed>
+                {(p) => <Board puzzle={p} />}
+              </Show>
+              <Toolbar />
+              <HintPanel />
+            </div>
+            <aside class="side">
+              <Multiplayer />
+              <NewPuzzle />
+              <Rules />
+            </aside>
+          </main>
+          <WinDialog />
+        </div>
+      </SessionContext>
     </GameContext>
   );
 }

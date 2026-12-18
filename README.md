@@ -61,6 +61,17 @@ Y R · · B
 - **Notes:** turn on ✎ Notes (or press `N`) and taps pencil in the colors a cell *could* be, as small drops. Placing a drop erases that color's notes from the rest of its row and column (Undo brings them back). A cell's own notes are kept under a placed drop and come back if you clear it.
 - **Keyboard:** arrow keys to move, `R` `Y` `B` (or `1` `2` `3`) to place, `X` to mark empty, `Shift+R` `Y` `B` to toggle a note, `Backspace` to clear (a mark, then notes), `Ctrl+Z` / `Ctrl+Y` to undo/redo, `H` for a hint.
 
+### Play with a friend
+
+Two players, two devices, no account and no game server: the browsers connect directly to each other.
+
+- **Co-op:** solve one board together. Every move, mark and note shows up on both screens.
+- **Versus:** the same puzzle on separate boards. You see how many drops your friend has placed (never where), and whoever solves it first wins.
+
+To start, open **Play with a friend** and tap **Create invite**. Send the invite link to your friend in any chat app. They open it (or paste it into Blend), tap **Join** and send you back the reply code it shows. Paste that in and you're connected. Keep the page open on both devices while you swap codes. The host picks the mode and the puzzles.
+
+Connecting uses a public STUN server only to work out each device's public address. Game data goes straight between the two devices. Some mobile and office networks block direct connections; if it won't connect, try both devices on the same Wi-Fi.
+
 ## Features
 
 - **Every puzzle has exactly one solution and never needs guessing.** Each one is checked to be solvable by logic alone.
@@ -107,6 +118,7 @@ Every push to `main` is tested, built and deployed to GitHub Pages by [`.github/
 | `src/engine/` | The puzzle engine (no UI code): generator, deduction rules with hint explanations, solution checker, mistake detection |
 | `src/game.ts` | Game state: moves, undo/redo, timer, hints, saving progress |
 | `src/components/` | The board, toolbar, side panels and win screen |
+| `src/net/` | Two-player games: the WebRTC connection and invite/reply codes (`rtc.ts`), and the co-op and versus protocol (`session.ts`) |
 | `src/pwa/` | Install button support and the offline service worker (the build fills in its file list, see `vite.config.ts`) |
 | `public/` | Web app manifest and icons (redraw the icons with `python scripts/make_icons.py`, which needs Pillow) |
 | `prototype/` | The original Python prototype of the generator (`python gen.py <seed>`) |

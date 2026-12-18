@@ -614,6 +614,160 @@ button.small {
   }
 }
 
+/* ---------- Multiplayer ---------- */
+.mp p {
+  margin: 10px 0 0;
+}
+.mp .mode-text {
+  margin: 0 0 12px;
+}
+.mp textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  /* 16px or more stops iOS zooming in when the box is focused. */
+  font: 16px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink);
+  word-break: break-all;
+}
+.mp textarea[readonly] {
+  color: var(--muted);
+}
+.code-box {
+  margin-top: 8px;
+}
+.code-box .row {
+  margin-top: 8px;
+}
+button.wide {
+  width: 100%;
+  margin-top: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-weight: 550;
+}
+button.wide:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-top: 16px !important;
+}
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+.steps {
+  margin: 0;
+  padding-left: 1.2em;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 0.93rem;
+}
+.error-text {
+  color: var(--danger);
+  font-size: 0.88rem;
+}
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.mp .conn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c-G);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-G) 25%, transparent);
+}
+.mp .mp-callout {
+  background: var(--hint-soft);
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+}
+
+.match {
+  width: min(100%, 560px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  font-size: 0.9rem;
+}
+.match.offline {
+  opacity: 0.65;
+}
+.match-opp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.bar {
+  display: inline-block;
+  width: 90px;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+.match-result {
+  width: 100%;
+}
+.match-result.win {
+  color: var(--c-G);
+}
+
 /* ---------- Rules ---------- */
 .rules details summary {
   list-style: none;

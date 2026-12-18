@@ -1,17 +1,20 @@
 import { createSignal, Show, useContext } from "solid-js";
 import { clueCode, type ClueCode } from "../engine/core";
 import { GameContext, formatTime } from "../game";
+import { SessionContext } from "../net/session";
 
 const EMOJI: Record<ClueCode, string> = { R: "🟥", Y: "🟨", B: "🟦", O: "🟧", G: "🟩", P: "🟪", K: "🟫", W: "⬜" };
 
 export function WinDialog() {
   const game = useContext(GameContext);
+  const session = useContext(SessionContext);
   const [copied, setCopied] = createSignal(false);
 
   const shareText = () => {
     const p = game.puzzle();
     const s = game.state;
-    const head = s.mode === "daily" ? `Blend daily ${s.daily}` : `Blend #${p.id}`;
+    const tag = s.multi === "coop" ? " · co-op" : s.multi === "versus" ? ` · versus${resultTag()}` : "";
+    const head = (s.mode === "daily" ? `Blend daily ${s.daily}` : `Blend #${p.id}`) + tag;
     const rows: string[] = [];
     for (let r = 0; r < p.size; r++) {
       let row = "";
@@ -23,6 +26,22 @@ export function WinDialog() {
     }
     const streak = s.mode === "daily" && game.streak() > 1 ? ` · 🔥${game.streak()}` : "";
     return `${head} (${p.size}×${p.size} ${p.difficulty})\n⏱ ${formatTime(s.elapsed)} · 💡${s.hints}${streak}\n${rows.join("\n")}\n${location.origin}${location.pathname}#${p.id}`;
+  };
+
+  const resultTag = () => {
+    const r = session.result();
+    return r === "won" ? " 🏆" : r === "tie" ? " 🤝" : "";
+  };
+  const title = () => {
+    if (game.state.multi === "coop") return "Blended together!";
+    const r = session.result();
+    return r === "won" ? "You won!" : r === "tie" ? "It's a tie!" : "Blended!";
+  };
+  const opponentLine = () => {
+    if (game.state.multi !== "versus") return null;
+    const o = session.opponent();
+    if (o?.won) return `Your friend ${session.result() === "lost" ? "beat you with" : "finished in"} ${formatTime(o.time)}.`;
+    return `Your friend is still solving (${o?.placed ?? 0}/${game.puzzle().size * 3} drops).`;
   };
 
   const copy = async () => {
@@ -44,12 +63,13 @@ export function WinDialog() {
             <span class="blob y" />
             <span class="blob b" />
           </div>
-          <h2 id="win-title">Blended!</h2>
+          <h2 id="win-title">{title()}</h2>
           <p>
             Solved in <strong>{formatTime(game.state.elapsed)}</strong>
             {game.state.hints ? ` with ${game.state.hints} hint${game.state.hints === 1 ? "" : "s"}` : " with no hints"}.
           </p>
-          <Show when={game.state.mode === "daily" && game.streak() > 0}>
+          <Show when={opponentLine()}>{(line) => <p>{line()}</p>}</Show>
+          <Show when={game.state.mode === "daily" && !game.state.multi && game.streak() > 0}>
             <p>Daily streak: 🔥 {game.streak()}</p>
           </Show>
           <pre class="share">{shareText()}</pre>
@@ -57,13 +77,15 @@ export function WinDialog() {
             <button type="button" class="primary grow" onClick={copy}>
               {copied() ? "Copied!" : "Copy result"}
             </button>
-            <button
-              type="button"
-              class="grow"
-              onClick={() => game.actions.newPuzzle(game.puzzle().size, game.puzzle().difficulty)}
-            >
-              Another one
-            </button>
+            <Show when={!game.state.guest}>
+              <button
+                type="button"
+                class="grow"
+                onClick={() => game.actions.newPuzzle(game.puzzle().size, game.puzzle().difficulty)}
+              >
+                {game.state.multi ? "New round" : "Another one"}
+              </button>
+            </Show>
           </div>
           <button type="button" class="link" onClick={() => game.actions.closeWin()}>
             Close

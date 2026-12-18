@@ -198,13 +198,30 @@ export function NewPuzzle() {
         </For>
       </div>
       <div class="row">
-        <button type="button" class="primary grow" onClick={() => game.actions.newPuzzle(size(), difficulty())}>
+        <button
+          type="button"
+          class="primary grow"
+          onClick={() => game.actions.newPuzzle(size(), difficulty())}
+          disabled={game.state.guest}
+        >
           Generate
         </button>
-        <button type="button" class="grow" onClick={() => game.actions.daily()} disabled={game.state.mode === "daily"}>
+        <button
+          type="button"
+          class="grow"
+          onClick={() => game.actions.daily()}
+          disabled={game.state.guest || (game.state.mode === "daily" && !game.state.multi)}
+        >
           Today's daily
         </button>
       </div>
+      <Show when={game.state.multi}>
+        <p class="muted small-text">
+          {game.state.guest
+            ? "You're in a friend's game: they pick the puzzles."
+            : "In a multiplayer game, a new puzzle starts a new round for both of you."}
+        </p>
+      </Show>
       <p class="muted small-text">
         Daily puzzles get harder through the week: 5×5 on Monday up to 7×7 on Sunday.
         <Show when={game.streak() > 0}> Current streak: 🔥 {game.streak()}.</Show>
